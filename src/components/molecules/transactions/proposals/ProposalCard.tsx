@@ -35,6 +35,9 @@ interface Props {
     userGroups?: any[];
     addressGroups?: Record<number, number[]>;
     onUpdateClassification?: (proposalId: string, newClassification: string) => void;
+    onApprove?: (proposalId: string, comment: string | undefined, ready: boolean) => void;
+    onReject?: (proposalId: string, comment?: string) => void;
+    onExecute?: (proposalId: string) => void;
 }
 
 const getExplorerUrl = (blockchain: string, id: string) => {
@@ -59,7 +62,7 @@ const getExplorerName = (blockchain: string) => {
     }
 };
 
-export default function ProposalCard({ proposal, addresses, wallets, uniqueClassifications, userGroups, addressGroups, onUpdateClassification }: Props) {
+export default function ProposalCard({ proposal, addresses, wallets, uniqueClassifications, userGroups, addressGroups, onUpdateClassification, onApprove, onReject, onExecute }: Props) {
     const [hovered, setHovered] = useState(false);
     const [copied, setCopied] = useState(false);
     const { open, closeTop } = useModal();
@@ -225,14 +228,35 @@ export default function ProposalCard({ proposal, addresses, wallets, uniqueClass
         }
     };
 
-    const handleAction = () => {
+    const openReview = (rect?: DOMRect) => {
+        open(
+            <Modal onClose={closeTop} animation="expand" originRect={rect}>
+                <ReviewProposalModal
+                    proposal={proposal}
+                    addresses={addresses}
+                    wallets={wallets}
+                    uniqueClassifications={uniqueClassifications}
+                    userGroups={userGroups}
+                    addressGroups={addressGroups}
+                    onClose={closeTop}
+                    onUpdateClassification={onUpdateClassification}
+                    onApprove={onApprove}
+                    onReject={onReject}
+                    onExecute={onExecute}
+                />
+            </Modal>
+        );
+    };
+
+    const handleAction = (rect?: DOMRect) => {
+        // Executing is reviewed like approving: the same summary, then one action.
+        if (proposal.status === ProposalStatus.READY) return openReview(rect);
         open(
             <Modal onClose={closeTop}>
                 <div className={`flex ${MODAL_WIDTH.small} p-6 flex-col items-center gap-4 rounded-3xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] shadow-2xl text-center`}>
                     <h3 className="text-[var(--color-text-primary)] text-lg font-semibold">
-                        {proposal.status === ProposalStatus.READY ? "Execute Proposal" :
-                            proposal.status === ProposalStatus.FAILED || proposal.status === ProposalStatus.FAILED_REJECTED ? "Retry Proposal" :
-                                proposal.status === ProposalStatus.DECLINED ? "Edit Proposal" : "Proposal Action"}
+                        {proposal.status === ProposalStatus.FAILED || proposal.status === ProposalStatus.FAILED_REJECTED ? "Retry Proposal" :
+                            proposal.status === ProposalStatus.DECLINED ? "Edit Proposal" : "Proposal Action"}
                     </h3>
                     <p className="text-[var(--color-text-muted)] text-sm">
                         This action is simulated for demo purposes.
@@ -249,23 +273,7 @@ export default function ProposalCard({ proposal, addresses, wallets, uniqueClass
         const target = e.target as HTMLElement;
         const isClassificationClick = target.closest("[data-classification]");
 
-        if (!isClassificationClick) {
-            const rect = e.currentTarget.getBoundingClientRect();
-            open(
-                <Modal onClose={closeTop} animation="expand" originRect={rect}>
-                    <ReviewProposalModal
-                        proposal={proposal}
-                        addresses={addresses}
-                        wallets={wallets}
-                        uniqueClassifications={uniqueClassifications}
-                        userGroups={userGroups}
-                        addressGroups={addressGroups}
-                        onClose={closeTop}
-                        onUpdateClassification={onUpdateClassification}
-                    />
-                </Modal>
-            );
-        }
+        if (!isClassificationClick) openReview(e.currentTarget.getBoundingClientRect());
     };
 
     return (
@@ -278,6 +286,9 @@ export default function ProposalCard({ proposal, addresses, wallets, uniqueClass
                 onHoverStart={() => setHovered(true)}
                 onHoverEnd={() => setHovered(false)}
                 onClick={handleCardClick}
+                data-capture="proposal-row"
+                data-proposal-id={proposal.id}
+                data-proposal-status={proposal.status}
             >
                 <div className="flex flex-col w-full self-stretch py-1">
                     {/* Date Row */}
@@ -375,13 +386,18 @@ export default function ProposalCard({ proposal, addresses, wallets, uniqueClass
                             </div>
                             {/* Action Button on Hover */}
                             {hasAction && (
-                                <div className="absolute inset-0 flex items-center justify-end opacity-0 group-hover/tx:opacity-100 group-focus-within/tx:opacity-100 transition-opacity duration-200 pointer-events-none group-hover/tx:pointer-events-auto pr-4">
+                                <div className={cn(
+                                    "absolute inset-0 flex items-center justify-end opacity-0 group-hover/tx:opacity-100 group-focus-within/tx:opacity-100 transition-opacity duration-200 pointer-events-none group-hover/tx:pointer-events-auto pr-4",
+                                    hovered && "opacity-100 pointer-events-auto"
+                                )}>
                                     <TertiaryButton
                                         size="sm"
                                         variant={proposal.status === ProposalStatus.READY ? "brand" : "neutral"}
+                                        data-capture="proposal-action"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            handleAction();
+                                            const row = (e.currentTarget as HTMLElement).closest("[data-capture=proposal-row]");
+                                            handleAction(row?.getBoundingClientRect());
                                         }}
                                     >
                                         {proposal.status === ProposalStatus.READY ? "Execute" :

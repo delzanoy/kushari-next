@@ -159,6 +159,11 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
     const transactionLimit = (isMPCVault || isGnosisSafe) ? (wallet as MPCVaultWallet | GnosisSafeWallet).transactionLimit : undefined;
     const originalThreshold = (isMPCVault || isGnosisSafe) ? (wallet as MPCVaultWallet | GnosisSafeWallet).threshold : undefined;
     const [localThreshold, setLocalThreshold] = useState<number | undefined>(originalThreshold);
+    // What Update policy last saved (no backend: kept here). The view shows this;
+    // editing works on the local copies.
+    const [savedApproval, setSavedApproval] = useState<{ threshold: number | undefined; added: string[]; removed: string[] }>(
+        { threshold: originalThreshold, added: [], removed: [] },
+    );
     const [mockTransactionLimit, setMockTransactionLimit] = useState<number | undefined>(transactionLimit);
     const [localTransactionLimit, setLocalTransactionLimit] = useState<string>(transactionLimit ? transactionLimit.toString() : "");
 
@@ -247,15 +252,25 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
     const handleDiscard = (e: React.MouseEvent) => {
         e.stopPropagation();
         setEditingSection(null);
-        setAdditionalApprovers([]);
-        setRemovedApprovers([]);
-        setLocalThreshold(originalThreshold);
+        setAdditionalApprovers(savedApproval.added);
+        setRemovedApprovers(savedApproval.removed);
+        setLocalThreshold(savedApproval.threshold);
     };
 
     const handleUpdate = (e: React.MouseEvent) => {
         e.stopPropagation();
+        setSavedApproval({ threshold: displayThreshold, added: additionalApprovers, removed: removedApprovers });
         setEditingSection(null);
     };
+
+    // The approvers as saved: the wallet's members, minus removals, plus additions.
+    const savedApprovers: Member[] = [
+        ...matchingMembers.filter(m => !savedApproval.removed.includes(m.id.toString())),
+        ...savedApproval.added.filter(a => !savedApproval.removed.includes(a)).map((emailOrName) => {
+            const existing = members.find(m => m.email === emailOrName || m.name === emailOrName);
+            return existing || ({ id: emailOrName, name: emailOrName.split('@')[0], email: emailOrName } as unknown as Member);
+        }),
+    ];
 
     const blockedAssetDetails = useMemo(() =>
         getAssetDetailsByIds(mockBlockedAssets, cryptocurrencies),
@@ -329,7 +344,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
     return (
         <div className="flex flex-col w-full pb-16">
             {/* Approval Policy Section */}
-            <div {...pressable({ disabled: editingSection !== null, label: "Edit approval policy" })} className={getBlockClass("approval")} onClick={() => {
+            <div {...pressable({ disabled: editingSection !== null, label: "Edit approval policy" })} data-capture="policy-approval" className={getBlockClass("approval")} onClick={() => {
                 if (editingSection !== "approval") setEditingSection("approval");
             }}>
                 <AnimatePresence mode="wait">
@@ -344,10 +359,10 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
                         >
                             <div className="flex gap-[16px] items-baseline">
                                 <span className={titleClass}>Approval policy</span>
-                                <span className={subTitleClass}>Requires {originalThreshold} of {matchingMembers.length} approvers</span>
+                                <span className={subTitleClass} data-capture="policy-threshold-text">Requires {Math.min(savedApproval.threshold ?? 1, Math.max(savedApprovers.length, 1))} of {savedApprovers.length} approvers</span>
                             </div>
-                            <div className="flex gap-6 w-full flex-wrap">
-                                {matchingMembers.map((member) => {
+                            <div className="flex gap-6 w-full flex-wrap" data-capture="policy-approvers">
+                                {savedApprovers.map((member) => {
                                     const isCurrentUser = member.isCurrentUser || member.name === "Delanoy Kunil" || member.name === userName;
                                     return (
                                         <div key={member.id} className="flex items-start gap-[12px]">
@@ -460,6 +475,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
                                 <>
                                     <div className="flex gap-[16px] items-center pt-2">
                                         <span className={subTitleClass}>Threshold</span>
+                                        <span className="contents" data-capture="policy-threshold">
                                         <Dropdown size="sm">
                                             <DropdownTrigger label={String(displayThreshold)} />
                                             <DropdownMenu>
@@ -468,12 +484,13 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
                                                 ))}
                                             </DropdownMenu>
                                         </Dropdown>
+                                        </span>
                                         <span className={subTitleClass}>of {totalApprovers} approvers</span>
                                     </div>
 
                                     <div className="flex justify-end gap-2 pt-2 w-full mt-2">
                                         <Button variant="neutral" appearance="filled" flat size="sm" onClick={handleDiscard}>Discard changes</Button>
-                                        <Button variant="brand" appearance="filled" flat size="sm" onClick={handleUpdate}>Update policy</Button>
+                                        <Button variant="brand" appearance="filled" flat size="sm" onClick={handleUpdate} data-capture="policy-update">Update policy</Button>
                                     </div>
                                 </>
                             )}
@@ -485,6 +502,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
 
             {/* Transaction Limit Section */}
             <motion.div {...pressable({ disabled: editingSection !== null, label: "Edit transaction limit" })}
+                data-capture="policy-limit"
                 className={getBlockClass("transaction")}
                 onClick={() => {
                     if (editingSection !== "transaction") {
@@ -513,6 +531,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
                                     value={localTransactionLimit}
                                     onChange={(e) => setLocalTransactionLimit(e.target.value.replace(/[^0-9.]/g, ''))}
                                     autoFocus
+                                    data-capture="policy-limit-input"
                                     onClick={(e) => e.stopPropagation()}
                                 />
                             </div>
@@ -522,7 +541,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
                                     setLocalTransactionLimit(mockTransactionLimit ? mockTransactionLimit.toString() : "");
                                     setEditingSection(null);
                                 }}>Discard changes</Button>
-                                <Button variant="brand" appearance="filled" flat size="sm" onClick={(e) => {
+                                <Button variant="brand" appearance="filled" flat size="sm" data-capture="policy-limit-update" onClick={(e) => {
                                     e.stopPropagation();
                                     const parsed = parseFloat(localTransactionLimit);
                                     if (!isNaN(parsed)) {
@@ -563,7 +582,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
             </motion.div>
 
             {/* Network Limits Section */}
-            <div {...pressable({ disabled: editingSection !== null, label: "Edit network policy" })} className={getBlockClass("network")} onClick={() => {
+            <div {...pressable({ disabled: editingSection !== null, label: "Edit network policy" })} data-capture="policy-network" className={getBlockClass("network")} onClick={() => {
                 if (editingSection !== "network") {
                     setEditingSection("network");
                     const type = mockAllowedNetworks.length > 0 ? "allow" : "block";
@@ -727,7 +746,7 @@ const PolicyContent = memo(({ wallet, cryptocurrencies = [], members = [] }: Pol
             </div>
 
             {/* Asset Limits Section */}
-            <div {...pressable({ disabled: editingSection !== null, label: "Edit asset policy" })} className={getBlockClass("asset")} onClick={() => {
+            <div {...pressable({ disabled: editingSection !== null, label: "Edit asset policy" })} data-capture="policy-asset" className={getBlockClass("asset")} onClick={() => {
                 if (editingSection !== "asset") {
                     setEditingSection("asset");
                     const type = mockAllowedAssets.length > 0 ? "allow" : "block";

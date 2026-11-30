@@ -4,6 +4,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { PROPOSAL_CATEGORY_LABEL, Proposal, ProposalCategory, ProposalStatus } from "./types";
 import { AddressCardProps } from "@/components/molecules/address-book/addresses/types";
 import ProposalList from "./ProposalList";
+import { useProposed } from "@/lib/proposed";
 import NavTab from "@/components/atoms/NavTab";
 import { walletIcon } from "@/components/atoms/WalletIcon";
 import { BlockchainIconStack } from "@/components/atoms/BlockchainIconStack";
@@ -165,7 +166,21 @@ export default function ProposalListClient({
         initialTab || ProposalCategory.NEEDS_APPROVAL
     );
 
-    const [proposalList, setProposalList] = useState(proposals);
+    // The list is what the server sent plus transfers you proposed from Send tokens
+    // in this visit, with what you've done to them since (status, classification,
+    // executed ones gone). Derived, so nothing can reset it from under you.
+    const proposed = useProposed();
+    const [changes, setChanges] = useState<Record<string, Partial<Proposal>>>({});
+    const [gone, setGone] = useState<string[]>([]);
+    const proposalList = useMemo(() => {
+        const fresh = proposed.filter(p => !proposals.some(x => x.id === p.id));
+        return [...fresh, ...proposals]
+            .filter(p => !gone.includes(p.id))
+            .map(p => (changes[p.id] ? { ...p, ...changes[p.id] } : p));
+    }, [proposed, proposals, changes, gone]);
+    const change = useCallback((id: string, patch: Partial<Proposal>) => {
+        setChanges(prev => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+    }, []);
     const [classificationsList, setClassificationsList] = useState(uniqueClassifications);
     const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
     const [filterCriteria, setFilterCriteria] = useState<FilterCriterion[]>([]);
@@ -178,22 +193,46 @@ export default function ProposalListClient({
     const [addressGroups, setAddressGroups] = useState<Record<number, number[]>>({});
 
     useEffect(() => {
-        setProposalList(proposals);
-    }, [proposals]);
-
-    useEffect(() => {
         setClassificationsList(uniqueClassifications);
     }, [uniqueClassifications]);
 
+    // Proposals acted on in this visit, most recent first. They lead their tab so
+    // the one you just approved is the first thing you see when you follow it.
+    const [touched, setTouched] = useState<string[]>([]);
+    const touch = useCallback((id: string) => setTouched(prev => [id, ...prev.filter(t => t !== id)]), []);
+    const setStatus = useCallback((id: string, status: ProposalStatus) => {
+        change(id, { status });
+        touch(id);
+    }, [change, touch]);
+
+    const handleApprove = useCallback((id: string, _comment: string | undefined, ready: boolean) => {
+        setStatus(id, ready ? ProposalStatus.READY : ProposalStatus.ACTIONED);
+    }, [setStatus]);
+
+    const handleReject = useCallback((id: string) => {
+        setStatus(id, ProposalStatus.DECLINED);
+    }, [setStatus]);
+
+    // Executing hands the proposal to the network; once it lands it is a
+    // transaction, so it leaves the proposals list.
+    const executeTimers = useRef<number[]>([]);
+    useEffect(() => () => executeTimers.current.forEach(clearTimeout), []);
+    const handleExecute = useCallback((id: string) => {
+        setStatus(id, ProposalStatus.EXECUTING);
+        executeTimers.current.push(window.setTimeout(() => {
+            setGone(prev => [...prev, id]);
+        }, 2800));
+    }, [setStatus]);
+
     const handleUpdateClassification = useCallback((proposalId: string, newClassification: string) => {
-        setProposalList(prev => prev.map(p => p.id === proposalId ? { ...p, classification: newClassification } : p));
+        change(proposalId, { classification: newClassification });
         setClassificationsList(prev => {
             if (newClassification && !prev.includes(newClassification)) {
                 return [...prev, newClassification].sort((a, b) => a.localeCompare(b));
             }
             return prev;
         });
-    }, []);
+    }, [change]);
 
     useEffect(() => {
         const loadGroupsData = async () => {
@@ -281,8 +320,17 @@ export default function ProposalListClient({
     }, [addresses]);
 
     const sortedProposals = useMemo(() => {
-        return [...proposalList].sort((a, b) => b.timestamp - a.timestamp);
-    }, [proposalList]);
+        const lead = [...touched, ...proposed.map(p => p.id).filter(id => !touched.includes(id))];
+        const rank = (id: string) => {
+            const i = lead.indexOf(id);
+            return i === -1 ? Infinity : i;
+        };
+        return [...proposalList].sort((a, b) => {
+            const ra = rank(a.id), rb = rank(b.id);
+            if (ra !== rb) return ra - rb;
+            return b.timestamp - a.timestamp;
+        });
+    }, [proposalList, touched, proposed]);
 
     const proposalsByDate = useMemo(() => {
         const groups: { [key: string]: Proposal[] } = {};
@@ -428,8 +476,10 @@ export default function ProposalListClient({
     }, [proposals]);
 
     useEffect(() => {
-        if (initialWalletFilter && walletOptions.length > 0 && !hasAppliedInitialFilter.current) {
-            const match = walletOptions.find(o => o.displayProps.fullName.toLowerCase() === initialWalletFilter.toLowerCase());
+        // The static demo can't read the query on the server, so fall back to the URL here.
+        const walletFilter = initialWalletFilter ?? new URLSearchParams(window.location.search).get("wallet") ?? undefined;
+        if (walletFilter && walletOptions.length > 0 && !hasAppliedInitialFilter.current) {
+            const match = walletOptions.find(o => o.displayProps.fullName.toLowerCase() === walletFilter.toLowerCase());
             if (match) {
                 const exist = filterCriteria.find(c => c.field === "wallet");
                 if (!exist?.value.includes(match.value)) {
@@ -642,6 +692,7 @@ export default function ProposalListClient({
                     appearance="tonal"
                     size="sm"
                     onClick={toggleShowMyActions}
+                    data-capture="show-my-actions"
                     flat
                     leadingIcon={showMyActions ? <RiCheckboxCircleLine /> : <RiCheckboxBlankCircleLine />}
                 >
@@ -678,6 +729,7 @@ export default function ProposalListClient({
             <div className="flex flex-col items-end self-stretch w-full -mt-4">
                 <div className="flex items-center justify-between w-full border-b border-[var(--color-border-subtle)] pb-px">
                     <div className="flex items-center gap-8">
+                        <span data-capture="tab-needs-approval" className="contents">
                         <NavTab
                             title={PROPOSAL_CATEGORY_LABEL[ProposalCategory.NEEDS_APPROVAL]}
                             titleCount={categoryCounts[ProposalCategory.NEEDS_APPROVAL]}
@@ -688,6 +740,8 @@ export default function ProposalListClient({
                                 setCurrentPage(1);
                             }}
                         />
+                        </span>
+                        <span data-capture="tab-ready-to-execute" className="contents">
                         <NavTab
                             title={PROPOSAL_CATEGORY_LABEL[ProposalCategory.READY_TO_EXECUTE]}
                             titleCount={categoryCounts[ProposalCategory.READY_TO_EXECUTE]}
@@ -698,6 +752,8 @@ export default function ProposalListClient({
                                 setCurrentPage(1);
                             }}
                         />
+                        </span>
+                        <span data-capture="tab-discarded" className="contents">
                         <NavTab
                             title={PROPOSAL_CATEGORY_LABEL[ProposalCategory.DISCARDED]}
                             titleCount={categoryCounts[ProposalCategory.DISCARDED]}
@@ -708,6 +764,7 @@ export default function ProposalListClient({
                                 setCurrentPage(1);
                             }}
                         />
+                        </span>
                     </div>
 
                     <div className="flex items-center gap-4 pb-2 h-8">
@@ -758,6 +815,7 @@ export default function ProposalListClient({
 
 
                 <ProposalList
+                    key={activeTab}
                     proposals={paginatedProposals}
                     addresses={addresses}
                     wallets={wallets}
@@ -765,6 +823,9 @@ export default function ProposalListClient({
                     userGroups={userGroups}
                     addressGroups={addressGroups}
                     onUpdateClassification={handleUpdateClassification}
+                    onApprove={handleApprove}
+                    onReject={handleReject}
+                    onExecute={handleExecute}
                 />
             </div>
         </div>

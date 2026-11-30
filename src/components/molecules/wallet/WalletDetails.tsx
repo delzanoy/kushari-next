@@ -82,6 +82,7 @@ const renderTitleWalletIcon = (walletType: number) => {
 
 const BalanceDisplay = memo(({ label, value, viewTransitionName }: { label: string; value: number; viewTransitionName?: string }) => (
     <div
+        data-capture={`balance-${label.toLowerCase()}`}
         className="flex flex-col justify-center items-start gap-[7px]"
         style={viewTransitionName ? { viewTransitionName } as any : {}}
     >
@@ -141,7 +142,7 @@ const WalletHeader = memo(({
         <div className="flex flex-col items-start gap-12 self-stretch mb-4">
             <div className="flex flex-col items-start gap-2 self-stretch">
                 <div className="flex items-center gap-1 self-stretch">
-                    <TertiaryButton size="sm" onClick={onBackToWallets} variant="neutral">Wallets</TertiaryButton>
+                    <TertiaryButton size="sm" onClick={onBackToWallets} variant="neutral" data-capture="wallet-back">Wallets</TertiaryButton>
                     <span className="text-xs text-[var(--color-text-muted)]">/</span>
                     <Dropdown open={dropdownOpen} onOpenChange={setDropdownOpen}>
                         <DropdownTrigger>
@@ -185,6 +186,7 @@ const WalletHeader = memo(({
                             <h1 className="text-[var(--color-text-primary)] font-display text-[28px] not-italic font-medium tracking-tight">
                                 {displayName}
                             </h1>
+
                         </div>
                         <div className="flex items-center gap-2 mt-1">
                             <BlockchainIconStack blockchain={wallet.blockchain} size={16} max={4} />
@@ -209,6 +211,7 @@ const WalletHeader = memo(({
                             flat
                             size="md"
                             leadingIcon={<RiQrCodeLine size={18} />}
+                            data-capture="make-deposit"
                             onClick={(e) => {
                                 const rect = e.currentTarget.getBoundingClientRect();
                                 open(
@@ -227,6 +230,7 @@ const WalletHeader = memo(({
                                 flat
                                 size="md"
                                 leadingIcon={<RiSendPlaneFill size={18} />}
+                                data-capture="send-tokens"
                                 onClick={(e) => {
                                     const rect = e.currentTarget.getBoundingClientRect();
                                     open(
@@ -242,9 +246,10 @@ const WalletHeader = memo(({
                 </div>
             </div>
 
-            <div className="flex w-full items-center gap-12 border-t border-white/5">
-                <BalanceDisplay label="Proposed" value={proposed} />
-                <BalanceDisplay label="Available" value={available} />
+            <div className="flex w-full items-center gap-12 border-t border-white/5" data-capture="wallet-snapshot">
+                {/* A tracked wallet is only watched: nothing is proposed from it, so its total is the whole story. */}
+                {wallet.type !== 3 && <BalanceDisplay label="Proposed" value={proposed} />}
+                {wallet.type !== 3 && <BalanceDisplay label="Available" value={available} />}
                 <BalanceDisplay label="Total" value={totalBalance} />
             </div>
         </div>
@@ -540,6 +545,7 @@ export default function WalletDetails({
 
                 <div className="flex items-stretch gap-8 self-stretch border-b border-[var(--color-border-subtle)] w-full">
                     {wallet.type !== 3 && (
+                        <span className="contents" data-capture="wallet-tab-proposals">
                         <NavTab
                             title="Proposals"
                             isActive={activeTab === 'proposals'}
@@ -555,25 +561,32 @@ export default function WalletDetails({
                                 setActiveProposalFilter(getCategoryFromHumanReadable(subtitleName));
                             }}
                         />
+                        </span>
                     )}
+                    <span className="contents" data-capture="wallet-tab-assets">
                     <NavTab
                         title="Assets"
                         titleCount={wallet.balance?.length ?? 0}
                         isActive={activeTab === 'assets'}
                         onClick={() => setActiveTab('assets')}
                     />
+                    </span>
+                    <span className="contents" data-capture="wallet-tab-transactions">
                     <NavTab
                         title="Transactions"
                         titleCount={wallet.transactions?.length ?? 0}
                         isActive={activeTab === 'transactions'}
                         onClick={() => setActiveTab('transactions')}
                     />
+                    </span>
                     {wallet.type !== 3 && (
+                        <span className="contents" data-capture="wallet-tab-policy">
                         <NavTab
                             title="Policy"
                             isActive={activeTab === 'policy'}
                             onClick={() => setActiveTab('policy')}
                         />
+                        </span>
                     )}
                 </div>
             </div>

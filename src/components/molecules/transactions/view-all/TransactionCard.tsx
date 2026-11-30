@@ -48,6 +48,9 @@ export default function TransactionCard({ transaction, addresses, uniqueClassifi
                 onHoverStart={() => setHovered(true)}
                 onHoverEnd={() => setHovered(false)}
                 onClick={handleCardClick}
+                data-capture="tx-row"
+                data-tx-id={transaction.id}
+                data-tx-type={transaction.incoming && transaction.outgoing ? "Interacted" : transaction.incoming ? "Received" : "Sent"}
             >
                 <TransactionHeader
                     transaction={transaction}

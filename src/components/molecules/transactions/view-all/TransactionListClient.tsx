@@ -165,10 +165,12 @@ export default function TransactionListClient({
     }, [txList, classifications]);
 
     useEffect(() => {
-        if (initialWalletFilter && filterFields.length > 0 && !hasAppliedInitialFilter.current) {
+        // The static demo can't read the query on the server, so fall back to the URL here.
+        const walletFilter = initialWalletFilter ?? new URLSearchParams(window.location.search).get("wallet") ?? undefined;
+        if (walletFilter && filterFields.length > 0 && !hasAppliedInitialFilter.current) {
             const walletField = filterFields.find(f => f.key === 'wallet');
             if (walletField && walletField.options) {
-                const matchingWallet = walletField.options.find(opt => opt.displayProps.fullName.toLowerCase() === initialWalletFilter.toLowerCase());
+                const matchingWallet = walletField.options.find(opt => opt.displayProps.fullName.toLowerCase() === walletFilter.toLowerCase());
                 if (matchingWallet) {
                     setFilterCriteria(prev => {
                         hasAppliedInitialFilter.current = true;
@@ -358,7 +360,9 @@ export default function TransactionListClient({
             const link = document.createElement("a");
             link.href = url;
             link.download = `kushari-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
-            link.click();
+            // A walkthrough playing in the case study shows the export without
+            // dropping a file in the visitor's downloads; their own click does.
+            if (!document.documentElement.dataset.autopilot) link.click();
             URL.revokeObjectURL(url);
         } finally {
             setIsExporting(false);
@@ -376,6 +380,7 @@ export default function TransactionListClient({
                         <TextInput
                             ref={searchInputRef}
                             placeholder="Search hashes, wallets... (⌘K)"
+                            data-capture="tx-search"
                             value={searchQuery}
                             onChange={(e) => {
                                 setSearchQuery(e.target.value);
@@ -399,7 +404,7 @@ export default function TransactionListClient({
                 </div>
 
                 <div className="flex items-center gap-4">
-                    <Button size="sm" variant="neutral" appearance="tonal" onClick={handleExportCSV} loading={isExporting} leadingIcon={<RiDownloadCloud2Line />} flat>
+                    <Button size="sm" variant="neutral" appearance="tonal" onClick={handleExportCSV} loading={isExporting} leadingIcon={<RiDownloadCloud2Line />} flat data-capture="tx-export">
                         {isExporting ? "Exporting CSV" : "Export CSV"}
                     </Button>
                 </div>
@@ -471,7 +476,7 @@ export default function TransactionListClient({
             {/* Main Content Area */}
             <div className="flex flex-col items-end self-stretch w-full -mt-4">
                 {/* List Header */}
-                <div className="flex w-full items-center gap-4 py-2 px-0 border-b border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)]">
+                <div data-capture="tx-columns" className="flex w-full items-center gap-4 py-2 px-0 border-b border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)]">
                     <span className="w-40 tracking-tight shrink-0 pl-4">Type & time</span>
                     <span className="w-40 tracking-tight shrink-0">Wallet & Network</span>
                     <span className="w-40 tracking-tight shrink-0">To/From</span>

@@ -8,7 +8,8 @@ interface PageProps {
 }
 
 export default async function ProposalsPage({ searchParams }: PageProps) {
-  const params = await searchParams;
+  // The static demo build has no request to read; filters come from the URL on the client.
+  const params = process.env.STATIC_EXPORT ? {} as Record<string, string | string[] | undefined> : await searchParams;
 
   const rawProposals = await getProposals();
   const addresses = await getAddresses();

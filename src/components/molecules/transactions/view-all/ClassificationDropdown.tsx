@@ -132,7 +132,7 @@ export function ClassificationDropdown({
     };
 
     return (
-        <div className="relative" ref={dropdownRef}>
+        <div className="relative" ref={dropdownRef} data-capture="tx-classification">
             <div className="flex w-40 h-[18px] items-center">
                 {value ? (
                     <div {...pressable({ disabled })}
@@ -184,6 +184,7 @@ export function ClassificationDropdown({
                         <TextInput
                             ref={inputRef}
                             placeholder="Search or add classification"
+                            data-capture="tx-class-search"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             fullWidth
@@ -200,6 +201,8 @@ export function ClassificationDropdown({
                                 {filteredOptions.map((option) => (
                                     <div
                                         key={option}
+                                        data-capture="tx-class-option"
+                                        data-option={option}
                                         {...pressable({ pressed: option === value })}
                                         className={cn(
                                             "group/option flex flex-row justify-between items-center px-3 py-1.5 rounded-lg hover:cursor-pointer transition-colors duration-150",

@@ -9,6 +9,7 @@ import { SWRProvider } from "@/lib/swr-provider";
 import { DemoModeProvider } from "@/lib/demo-mode";
 import { OnboardingProvider } from "@/lib/onboarding";
 import { ModalProvider } from "@/components/molecules/modal";
+import { Autopilot } from "@/components/autopilot/Autopilot";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -53,6 +54,7 @@ export default function MainLayout({
                     {children}
                   </main>
                 </OnboardingShell>
+                <Autopilot />
               </ModalProvider>
             </OnboardingProvider>
           </DemoModeProvider>

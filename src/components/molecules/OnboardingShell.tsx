@@ -78,6 +78,7 @@ function WorkspaceInputClone({ onEnter }: { onEnter: () => void }) {
         autoFocus
         type="text"
         placeholder="Workspace name"
+        data-capture="workspace-input"
         maxLength={40}
         onChange={(e) => setWorkspaceName(e.target.value)}
         onKeyDown={(e) => {
@@ -245,7 +246,7 @@ function WalletCardClone() {
             />
             <div className="relative z-10 flex flex-col md:flex-row items-stretch justify-between">
               {CLONE_WALLET_TYPES.map((type) => (
-                <div key={type.id} className="flex-1">
+                <div key={type.id} className="flex-1" data-capture={`wallet-${type.id}`}>
                   <div className="flex flex-col items-start p-10 h-full gap-8">
                     <div style={{ color: type.iconColor }}>
                       <type.iconPath size={40} />
@@ -456,6 +457,7 @@ export function OnboardingShell({ children }: { children: React.ReactNode }) {
                             variant="neutral"
                             appearance="outline"
                             onClick={() => completeWorkspace(true)}
+                            data-capture="workspace-skip"
                           >
                             Skip & continue
                           </Button>
@@ -465,6 +467,7 @@ export function OnboardingShell({ children }: { children: React.ReactNode }) {
                             appearance="filled"
                             trailingIcon={<RiArrowRightSLine size={14} />}
                             onClick={() => completeWorkspace(false)}
+                            data-capture="workspace-save"
                           >
                             Save & continue
                           </Button>
@@ -482,11 +485,11 @@ export function OnboardingShell({ children }: { children: React.ReactNode }) {
                         <div className="flex flex-col gap-1.5 pt-1">
                           <Heading level="h4" size="md" weight="semibold">Wallets Gallery</Heading>
                           <Text size="sm" color="secondary" className="leading-relaxed">
-                            Choose how you want to manage your assets. Token supports MPC Vaults, Gnosis Safes, and Read-only monitoring.
+                            Choose how you want to manage your assets. Kushari supports MPC Vaults, Gnosis Safes, and Tracked wallets.
                           </Text>
                         </div>
                         <div className="flex justify-end gap-2">
-                           <Button onClick={close} size="sm" variant="brand" appearance="filled">
+                           <Button onClick={close} size="sm" variant="brand" appearance="filled" data-capture="tour-finish">
                             Finish Tour
                           </Button>
                         </div>
