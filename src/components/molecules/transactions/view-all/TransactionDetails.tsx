@@ -115,7 +115,7 @@ export default function TransactionDetails({ transaction }: TransactionDetailsPr
     const gasFeeUSDText = gasFeeUSD > 0 && gasFeeUSD < 0.01 ? "<$0.01" : `$${gasFeeUSD.toFixed(2)}`;
 
     return (
-        <div className="flex flex-col items-start w-full bg-transparent px-4 py-3">
+        <div className="flex flex-col items-start w-full bg-transparent px-4 py-3" data-capture="tx-details">
             {showApprovalSteps && (
                 <div className="flex -mx-4 py-3 items-start gap-4 self-stretch mb-3">
                     {/* Initiated Step */}

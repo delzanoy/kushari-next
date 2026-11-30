@@ -50,6 +50,8 @@ export interface Proposal {
   blockchain: string;
   walletType: number;
   classification: string;
+  /** The proposer's note, when there is one. */
+  comment?: string;
   showDate?: boolean;
   isFirstOfDate?: boolean;
 }

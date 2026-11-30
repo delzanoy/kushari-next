@@ -558,6 +558,7 @@ export function AvatarForge({
               <motion.button
                 key={name}
                 type="button"
+                data-capture={`preset-${name}`}
                 onClick={() => {
                   setPreset(name);
                   setEditedPins(null); // Reset custom edits when switching presets
@@ -599,6 +600,7 @@ export function AvatarForge({
             width: confirmed ? FORGE_SIZE : undefined,
           }}
           onClick={!confirmed ? () => inputRef.current?.focus() : undefined}
+          data-capture="forge-card"
         >
           {/* Inner: 3D coin flip + lift — isolated from layout recalc */}
           <motion.div
@@ -845,6 +847,7 @@ export function AvatarForge({
                 onSelect={syncCursor}
                 maxLength={30}
                 aria-label="Your display name"
+                data-capture="forge-name"
                 aria-describedby={descriptionId}
                 onFocus={() => {
                   setFocused(true);
@@ -930,6 +933,7 @@ export function AvatarForge({
               shape="rounded"
               leadingIcon={<RiCheckLine />}
               onClick={confirm}
+              data-capture="forge-save"
             >
               {confirmLabel}
             </Button>

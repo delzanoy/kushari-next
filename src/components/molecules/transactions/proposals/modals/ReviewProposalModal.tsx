@@ -40,6 +40,7 @@ import { ProposalStatus, type Proposal } from "../types";
 import type { AddressCardProps } from "@/components/molecules/address-book/addresses/types";
 import { MODAL_WIDTH } from "@/components/molecules/modal/Modal";
 import { walletIcon } from "@/components/atoms/WalletIcon";
+import { useMembers } from "@/hooks/useData";
 
 const getExplorerUrl = (blockchain: string, id: string) => {
   switch (blockchain.toLowerCase()) {
@@ -83,8 +84,10 @@ export interface ReviewProposalModalProps {
   addressGroups?: Record<number, number[]>;
   onClose?: () => void;
   onUpdateClassification?: (proposalId: string, newClassification: string) => void;
-  onApprove?: (proposalId: string, comment?: string) => void;
+  /** `ready` is true when this signature meets the wallet's threshold. */
+  onApprove?: (proposalId: string, comment: string | undefined, ready: boolean) => void;
   onReject?: (proposalId: string, comment?: string) => void;
+  onExecute?: (proposalId: string) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -100,6 +103,7 @@ export default function ReviewProposalModal({
   onUpdateClassification,
   onApprove,
   onReject,
+  onExecute,
 }: ReviewProposalModalProps) {
   const [copiedHash, setCopiedHash] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
@@ -111,8 +115,12 @@ export default function ReviewProposalModal({
   const [confirmStage, setConfirmStage] = useState(false);
   const [pendingAction, setPendingAction] = useState<"approve" | "reject" | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState("");
+  // What just happened, shown in place of the actions until the modal closes.
+  const [outcome, setOutcome] = useState<string | null>(null);
 
   const [loadedWallets, setLoadedWallets] = useState<any[]>(wallets || []);
+  // Signers are team members: name them from the team, as Send tokens does.
+  const { members: teamMembers } = useMembers();
 
   useEffect(() => {
     if (wallets && wallets.length > 0) {
@@ -183,13 +191,21 @@ export default function ReviewProposalModal({
       let rawApprovers: Array<{ name: string; email?: string }> = [];
 
       if (Array.isArray(w.members) && w.members.length > 0) {
-        rawApprovers = w.members.map((m: any, idx: number) => {
+        // Viewers can't sign; only admins and approvers are in the policy.
+        const signers = w.members.filter((m: any) => {
+          const role = m?.role;
+          if (!role) return true;
+          const roles = Array.isArray(role) ? role : [role];
+          return roles.includes("approver");
+        });
+        rawApprovers = (signers.length > 0 ? signers : w.members).map((m: any, idx: number) => {
           if (typeof m === "string") return { name: m };
           const targetId = typeof m === "number" ? m : (m?.memberId ?? m?.id);
+          const teamMember = (teamMembers as any[] | undefined)?.find((t: any) => String(t.id) === String(targetId));
           const matchedAddress = addresses?.find((a: any) => String(a.id) === String(targetId));
           const knownMember = KNOWN_MEMBERS_MAP[targetId];
-          const name = m.name || matchedAddress?.name || knownMember?.name || `Approver ${idx + 1}`;
-          const email = m.email || (matchedAddress as any)?.email || knownMember?.email;
+          const name = m.name || teamMember?.name || matchedAddress?.name || knownMember?.name || `Approver ${idx + 1}`;
+          const email = m.email || teamMember?.email || (matchedAddress as any)?.email || knownMember?.email;
           return { name, email };
         });
       } else if (Array.isArray(w.approvers) && w.approvers.length > 0) {
@@ -236,19 +252,34 @@ export default function ReviewProposalModal({
       // Delanoy Kunil is the ONE AND ONLY reviewing approver
       const reviewingIndex = delanoyIndex;
 
+      // Who has signed follows from where the proposal is: waiting on you means
+      // everyone but you has signed; ready means the threshold was met.
+      const threshold = Math.min(Math.max(1, Number(w.threshold) || rawApprovers.length), rawApprovers.length);
+      const s = proposal.status;
+      const you: ApproverState["status"] =
+        s === ProposalStatus.ACTION_REQUIRED ? "reviewing"
+          : s === ProposalStatus.DECLINED || s === ProposalStatus.FAILED_REJECTED ? "rejected"
+            : s === ProposalStatus.NO_ACTION ? "pending"
+              : "approved";
+      // Actioned: you've signed, others still to come. If you proposed it, yours is the only one so far.
+      const yours = rawApprovers[reviewingIndex]?.name === proposal.initiator;
+      const othersSigned = s === ProposalStatus.ACTIONED ? (yours ? 0 : Math.max(0, threshold - 2)) : threshold - 1;
+      const signedAt = format(new Date(proposal.timestamp || Date.now() - 3600000), "dd MMM yyyy HH:mm");
+      let othersCounted = 0;
+
       return rawApprovers.map((item, idx) => {
         let status: ApproverState["status"] = "pending";
         let timestamp: string | undefined = undefined;
         let comment: string | undefined = undefined;
 
         if (idx === reviewingIndex) {
-          status = "reviewing";
-        } else if (idx < reviewingIndex) {
+          status = you;
+          if (you === "approved" || you === "rejected") timestamp = signedAt;
+        } else if (othersCounted < othersSigned) {
+          othersCounted++;
           status = "approved";
-          timestamp = format(new Date(proposal.timestamp || Date.now() - 3600000), "dd MMM yyyy HH:mm");
-          comment = idx === 0 ? "Initiated transfer request" : "Approved via policy";
-        } else {
-          status = "pending";
+          timestamp = signedAt;
+          comment = item.name === proposal.initiator ? "Initiated transfer request" : "Approved via policy";
         }
 
         return {
@@ -286,9 +317,27 @@ export default function ReviewProposalModal({
         status: "pending",
       },
     ];
-  }, [matchedWallet, proposal]);
+  }, [matchedWallet, proposal, teamMembers]);
 
   const [approvers, setApprovers] = useState<ApproverState[]>(initialApprovers);
+
+  const threshold = useMemo(() => {
+    const t = Number((matchedWallet as any)?.threshold);
+    return t > 0 ? Math.min(t, initialApprovers.length) : initialApprovers.length;
+  }, [matchedWallet, initialApprovers.length]);
+
+  // First recipient, named from the address book when it's a saved address.
+  const recipient = useMemo(() => {
+    const r = Array.isArray(proposal.recipients) ? proposal.recipients[0] : proposal.recipients;
+    const raw = typeof r === "string" ? r : r?.toAddress;
+    const saved = typeof r === "object" && r?.addressId != null
+      ? addresses.find((a) => String(a.id) === String(r.addressId))
+      : addresses.find((a: any) => raw && a.walletHash?.toLowerCase() === raw.toLowerCase());
+    const address = raw || (saved as any)?.walletHash || "";
+    const short = address.length > 12 ? `${address.slice(0, 6)}...${address.slice(-5)}` : address;
+    const others = Array.isArray(proposal.recipients) ? proposal.recipients.length - 1 : 0;
+    return { name: saved?.name || "External address", short, others };
+  }, [proposal.recipients, addresses]);
 
   useEffect(() => {
     setApprovers(initialApprovers);
@@ -349,18 +398,39 @@ export default function ReviewProposalModal({
       )
     );
 
+    const signed = approvers.filter((a) => a.status === "approved").length + (isApprove ? 1 : 0);
+    const ready = isApprove && signed >= threshold;
+
     setTimeout(() => {
       if (isApprove) {
-        onApprove?.(proposal.id, commentText);
+        onApprove?.(proposal.id, commentText.trim() || undefined, ready);
       } else {
-        onReject?.(proposal.id, commentText);
+        onReject?.(proposal.id, commentText.trim() || undefined);
       }
+      setOutcome(
+        !isApprove ? "Rejected. The proposal moves to Discarded."
+          : ready ? `${signed} of ${threshold} signed. Ready to execute.`
+            : `${signed} of ${threshold} signed. Waiting on the others.`
+      );
       setIsSubmitting(false);
       setConfirmStage(false);
       setPendingAction(null);
-      setTimeout(() => onClose?.(), 800);
+      setTimeout(() => onClose?.(), 1400);
     }, 600);
   };
+
+  const handleExecute = () => {
+    setIsSubmitting(true);
+    setTimeout(() => {
+      onExecute?.(proposal.id);
+      setOutcome("Sent to the network.");
+      setIsSubmitting(false);
+      setTimeout(() => onClose?.(), 1400);
+    }, 600);
+  };
+
+  const canReview = proposal.status === ProposalStatus.ACTION_REQUIRED;
+  const canExecute = proposal.status === ProposalStatus.READY;
 
   const calculateApprovedCount = useMemo(() => {
     return approvers.filter((a) => a.status === "approved").length;
@@ -373,6 +443,7 @@ export default function ReviewProposalModal({
       className={`flex flex-col ${MODAL_WIDTH.wide} p-4 rounded-3xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] backdrop-blur-xl shadow-2xl gap-6 outline-none select-none`}
       role="dialog"
       aria-label="Review proposal modal"
+      data-capture="review-modal"
     >
       {/* ── Header ───────────────────────────────────────────────────────────── */}
       <div className="flex flex-col items-start gap-3 self-stretch pb-4 border-b border-[var(--color-border-subtle)] flex-shrink-0">
@@ -436,7 +507,7 @@ export default function ReviewProposalModal({
           {/* Comment - remove box, keep just icon and text */}
           <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)] italic mt-0.5">
             <RiDoubleQuotesL size={15} className="text-[var(--color-text-muted)] shrink-0 not-italic" />
-            <span>Payroll for the month of Feb.</span>
+            <span>{proposal.comment || "Payroll for the month of Feb."}</span>
           </div>
         </div>
       </div>
@@ -454,9 +525,11 @@ export default function ReviewProposalModal({
               <span className="text-sm font-medium text-[var(--color-text-primary)] tracking-tight truncate">
                 {proposal.wallet || "Company Treasury"}
               </span>
-              <span className="font-mono text-xs font-medium text-[var(--color-text-muted)] ml-1 shrink-0">
-                {calculateApprovedCount}/4
-              </span>
+              <Tooltip content={`${threshold} of ${approvers.length} signatures required`} placement="top">
+                <span className="font-mono text-xs font-medium text-[var(--color-text-muted)] ml-1 shrink-0">
+                  {calculateApprovedCount}/{threshold}
+                </span>
+              </Tooltip>
             </div>
             <span className="font-mono text-xs text-[var(--color-text-muted)] shrink-0">
               0x91C5...D057F1
@@ -473,11 +546,14 @@ export default function ReviewProposalModal({
             <div className="flex items-center gap-2 min-w-0">
               <RiUser3Line size={16} className="text-[var(--color-icon-secondary)] shrink-0" />
               <span className="text-sm font-medium text-[var(--color-text-primary)] tracking-tight truncate">
-                Charles Hoskinson
+                {recipient.name}
+                {recipient.others > 0 && (
+                  <span className="text-[var(--color-text-muted)] font-normal"> +{recipient.others}</span>
+                )}
               </span>
             </div>
             <span className="font-mono text-xs text-[var(--color-text-muted)] shrink-0">
-              0xb424...52135
+              {recipient.short}
             </span>
           </div>
         </div>
@@ -537,7 +613,7 @@ export default function ReviewProposalModal({
       <div className="flex flex-col gap-3 self-stretch pt-3">
         <div className="flex items-center justify-between px-2">
           <span className="text-xs font-normal text-[var(--color-text-muted)] tracking-tight">
-            Approvals & Signatures ({calculateApprovedCount}/{approvers.length} confirmed)
+            Approvals & Signatures ({calculateApprovedCount} of {threshold} required)
           </span>
         </div>
 
@@ -546,6 +622,7 @@ export default function ReviewProposalModal({
             <div
               key={app.id}
               className="flex flex-col gap-1.5 min-w-0"
+              data-capture={app.name.toLowerCase().includes("delanoy") ? "review-you" : undefined}
             >
               <div className="flex items-center gap-2.5">
                 <Avatar name={app.name} size="xs" preset={presetForName(app.name)} />
@@ -610,114 +687,156 @@ export default function ReviewProposalModal({
       </div>
 
       {/* ── Footer: Comment & Action Controls ───────────────────────────── */}
-      <div className="flex flex-col items-end gap-4 pt-4 self-stretch px-2">
-        {/* Comment input on the right (Always visible, disabled during 2FA confirmation) */}
-        <div className="w-full sm:w-1/2 lg:w-1/4 max-w-[320px]">
-          <TextArea
-            placeholder="Add your comment"
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            disabled={confirmStage || isSubmitting}
-            leadingIcon={<RiDoubleQuotesL className="text-[var(--color-text-muted)]" />}
-            minRows={2}
-            size="sm"
-          />
+      {outcome ? (
+        <div className="flex items-center justify-end gap-2 pt-4 self-stretch px-2 h-[52px]" data-capture="review-outcome" role="status">
+          <RiCheckboxCircleFill className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="text-sm text-[var(--color-text-primary)] tracking-tight">{outcome}</span>
         </div>
-
-        {/* Action Controls Row */}
-        {!confirmStage ? (
-          <div className="flex items-center justify-end gap-3 w-full">
-            <Button
-              size="md"
-              variant="neutral"
-              appearance="tonal"
-              flat
-              disabled={isSubmitting}
-              onClick={handleUserRejectClick}
-              leadingIcon={<RiCloseLine size={18} />}
-            >
-              Reject
-            </Button>
-
-            <Button
-              size="md"
-              variant="neutral"
-              appearance="tonal"
-              flat
-              disabled={isSubmitting}
-              onClick={handleUserApproveClick}
-              leadingIcon={<RiCheckLine size={18} />}
-            >
-              Approve
-            </Button>
+      ) : canExecute ? (
+        <div className="flex items-center justify-end gap-4 pt-4 self-stretch px-2">
+          <span className="text-xs text-[var(--color-text-muted)] tracking-tight">
+            Threshold met. Ready to send.
+          </span>
+          <Button
+            size="md"
+            variant="brand"
+            appearance="filled"
+            flat
+            disabled={isSubmitting}
+            onClick={handleExecute}
+            data-capture="review-execute"
+            leadingIcon={
+              isSubmitting ? (
+                <motion.span
+                  animate={{ rotate: 360 }}
+                  transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
+                  className="inline-flex"
+                >
+                  <RiLoaderFill size={18} />
+                </motion.span>
+              ) : (
+                <RiArrowUpLine size={18} />
+              )
+            }
+          >
+            Execute
+          </Button>
+        </div>
+      ) : canReview ? (
+        <div className="flex flex-col items-end gap-4 pt-4 self-stretch px-2">
+          {/* Comment input on the right (Always visible, disabled during 2FA confirmation) */}
+          <div className="w-full sm:w-1/2 lg:w-1/4 max-w-[320px]">
+            <TextArea
+              placeholder="Add your comment"
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              disabled={confirmStage || isSubmitting}
+              data-capture="review-comment"
+              leadingIcon={<RiDoubleQuotesL className="text-[var(--color-text-muted)]" />}
+              minRows={2}
+              size="sm"
+            />
           </div>
-        ) : (
-          <div className="flex items-end justify-between w-full gap-4">
-            {/* Left side: Back to review button with up arrow */}
-            <div>
+
+          {/* Action Controls Row */}
+          {!confirmStage ? (
+            <div className="flex items-center justify-end gap-3 w-full">
               <Button
                 size="md"
                 variant="neutral"
                 appearance="tonal"
                 flat
                 disabled={isSubmitting}
-                onClick={handleBackToReview}
-                leadingIcon={<RiArrowUpLine size={18} />}
+                onClick={handleUserRejectClick}
+                data-capture="review-reject"
+                leadingIcon={<RiCloseLine size={18} />}
               >
-                Back to review
+                Reject
+              </Button>
+
+              <Button
+                size="md"
+                variant="neutral"
+                appearance="tonal"
+                flat
+                disabled={isSubmitting}
+                onClick={handleUserApproveClick}
+                data-capture="review-approve"
+                leadingIcon={<RiCheckLine size={18} />}
+              >
+                Approve
               </Button>
             </div>
-
-            {/* Right side: 2FA input + Confirm button */}
-            <div className="flex flex-col items-end gap-3 w-full sm:w-1/2 lg:w-1/4 max-w-[320px]">
-              <div className="w-full flex flex-col gap-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-normal text-[var(--color-text-muted)]">
-                  <span>2FA Code</span>
-                  <Tooltip content="Find your 6-digit verification code in your authenticator app">
-                    <span className="inline-flex cursor-pointer hover:text-white transition-colors">
-                      <RiInformationLine size={14} />
-                    </span>
-                  </Tooltip>
-                </div>
-                <TextInput
-                  placeholder="Find the OTP on your 2FA app"
-                  value={twoFactorCode}
-                  onChange={(e) => setTwoFactorCode(e.target.value)}
+          ) : (
+            <div className="flex items-end justify-between w-full gap-4">
+              {/* Left side: Back to review button with up arrow */}
+              <div>
+                <Button
+                  size="md"
+                  variant="neutral"
+                  appearance="tonal"
+                  flat
                   disabled={isSubmitting}
-                  size="sm"
-                  autoFocus
-                />
+                  onClick={handleBackToReview}
+                  leadingIcon={<RiArrowUpLine size={18} />}
+                >
+                  Back to review
+                </Button>
               </div>
 
-              <Button
-                size="md"
-                variant="neutral"
-                appearance="tonal"
-                flat
-                disabled={isSubmitting}
-                onClick={handleConfirmAction}
-                leadingIcon={
-                  isSubmitting ? (
-                    <motion.span
-                      animate={{ rotate: 360 }}
-                      transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
-                      className="inline-flex"
-                    >
-                      <RiLoaderFill size={18} />
-                    </motion.span>
-                  ) : pendingAction === "approve" ? (
-                    <RiCheckLine size={18} />
-                  ) : (
-                    <RiCloseLine size={18} />
-                  )
-                }
-              >
-                {pendingAction === "approve" ? "Confirm approve" : "Confirm reject"}
-              </Button>
+              {/* Right side: 2FA input + Confirm button */}
+              <div className="flex flex-col items-end gap-3 w-full sm:w-1/2 lg:w-1/4 max-w-[320px]">
+                <div className="w-full flex flex-col gap-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-normal text-[var(--color-text-muted)]">
+                    <span>2FA Code</span>
+                    <Tooltip content="Find your 6-digit verification code in your authenticator app">
+                      <span className="inline-flex cursor-pointer hover:text-white transition-colors">
+                        <RiInformationLine size={14} />
+                      </span>
+                    </Tooltip>
+                  </div>
+                  <TextInput
+                    placeholder="Find the OTP on your 2FA app"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value)}
+                    data-capture="review-2fa"
+                    disabled={isSubmitting}
+                    size="sm"
+                    autoFocus
+                  />
+                </div>
+
+                <Button
+                  size="md"
+                  variant="neutral"
+                  appearance="tonal"
+                  flat
+                  disabled={isSubmitting}
+                  onClick={handleConfirmAction}
+                  data-capture="review-confirm"
+                  leadingIcon={
+                    isSubmitting ? (
+                      <motion.span
+                        animate={{ rotate: 360 }}
+                        transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
+                        className="inline-flex"
+                      >
+                        <RiLoaderFill size={18} />
+                      </motion.span>
+                    ) : pendingAction === "approve" ? (
+                      <RiCheckLine size={18} />
+                    ) : (
+                      <RiCloseLine size={18} />
+                    )
+                  }
+                >
+                  {pendingAction === "approve" ? "Confirm approve" : "Confirm reject"}
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

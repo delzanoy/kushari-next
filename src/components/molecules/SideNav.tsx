@@ -178,6 +178,7 @@ function WorkspaceSwitcher({
           <div
             role="button"
             tabIndex={0}
+            data-capture="workspace-switcher"
             className="relative self-start inline-flex items-center gap-[10px] pl-[4px] pr-[10px] py-[7px] rounded-full text-left select-none cursor-pointer
               border border-transparent
               group-hover/sidebar:bg-[var(--color-interactive-neutral-tonal-bg)]
@@ -300,6 +301,7 @@ function UserFooter() {
       <DropdownTrigger>
         <button
           type="button"
+          data-capture="user-footer"
           className="group/footer relative block w-full text-left select-none rounded-full cursor-pointer active:scale-[0.98] transition-transform duration-100"
         >
           {/* Hover fill + brand ring — also persists when open */}
@@ -518,6 +520,7 @@ export function SideNav({ className }: { className?: string }) {
 
         {/* ── Demo data toggle — fixed at bottom, outside scroll ─────────────── */}
         <motion.div
+          data-demo-controls
           className="shrink-0 px-[6px] pt-4 pb-1 flex flex-col gap-3"
           animate={{ opacity: phase === "workspace" ? 0 : 1 }}
           transition={{ duration: 0.3, ease: "easeOut" }}
@@ -537,6 +540,7 @@ export function SideNav({ className }: { className?: string }) {
                   appearance="filled"
                   className="w-full h-[38px] text-xs font-semibold tracking-tight"
                   onClick={startOnboarding}
+                  data-capture="show-onboarding"
                 >
                   Show onboarding
                 </Button>

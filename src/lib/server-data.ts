@@ -1,9 +1,20 @@
 import { cache } from 'react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://cmcserver-gifu.onrender.com';
 
+// The static demo build (scripts/build-demo.mjs) renders from the saved API
+// snapshot instead of the live backend.
+const fetchData: typeof fetch = process.env.STATIC_EXPORT
+  ? async (input) => {
+      const path = String(input).slice(BASE_URL.length + 1)
+      return new Response(readFileSync(join(process.cwd(), 'demo-data/api', path)))
+    }
+  : fetch
+
 export const getWallets = cache(async () => {
-  const res = await fetch(`${BASE_URL}/wallets`, {
+  const res = await fetchData(`${BASE_URL}/wallets`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch wallets')
@@ -11,7 +22,7 @@ export const getWallets = cache(async () => {
 })
 
 export const getCryptocurrencies = cache(async () => {
-  const res = await fetch(`${BASE_URL}/cryptocurrencies`, {
+  const res = await fetchData(`${BASE_URL}/cryptocurrencies`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch cryptocurrencies')
@@ -19,7 +30,7 @@ export const getCryptocurrencies = cache(async () => {
 })
 
 export const getAssets = cache(async () => {
-  const res = await fetch(`${BASE_URL}/assets`, {
+  const res = await fetchData(`${BASE_URL}/assets`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch assets')
@@ -27,7 +38,7 @@ export const getAssets = cache(async () => {
 })
 
 export const getTransactions = cache(async () => {
-  const res = await fetch(`${BASE_URL}/transactions`, {
+  const res = await fetchData(`${BASE_URL}/transactions`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch transactions')
@@ -35,7 +46,7 @@ export const getTransactions = cache(async () => {
 })
 
 export const getProposals = cache(async () => {
-  const res = await fetch(`${BASE_URL}/proposals`, {
+  const res = await fetchData(`${BASE_URL}/proposals`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch proposals')
@@ -43,7 +54,7 @@ export const getProposals = cache(async () => {
 })
 
 export const getAddresses = cache(async () => {
-  const res = await fetch(`${BASE_URL}/addresses`, {
+  const res = await fetchData(`${BASE_URL}/addresses`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch addresses')
@@ -51,7 +62,7 @@ export const getAddresses = cache(async () => {
 })
 
 export const getGroups = cache(async () => {
-  const res = await fetch(`${BASE_URL}/groups`, {
+  const res = await fetchData(`${BASE_URL}/groups`, {
     next: { revalidate: 300 }
   })
   if (!res.ok) throw new Error('Failed to fetch groups')
@@ -59,7 +70,7 @@ export const getGroups = cache(async () => {
 })
 
 export const getWallet = cache(async (id: string) => {
-  const res = await fetch(`${BASE_URL}/wallet/${id}`, {
+  const res = await fetchData(`${BASE_URL}/wallet/${id}`, {
     next: { revalidate: 300 }
   })
   

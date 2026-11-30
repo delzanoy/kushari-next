@@ -30,6 +30,10 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { formatDollars, formatCents } from "@/lib/formatters";
 import { useModalContext } from "@/components/molecules/modal/Modal";
+import { useRouter } from "next/navigation";
+import { useOnboarding } from "@/lib/onboarding";
+import { addProposed } from "@/lib/proposed";
+import { ProposalCategory, ProposalStatus } from "@/components/molecules/transactions/proposals/types";
 import { Button } from "@/components/atoms/Button";
 import { IconButton } from "@/components/atoms/IconButton";
 import { Tooltip } from "@/components/atoms/Tooltip";
@@ -56,6 +60,13 @@ interface SendTokensProps {
 }
 
 type StepState = "source" | "recipient" | "review";
+
+/** Viewers can see a wallet but can't sign for it. */
+const canSign = (m: any) => {
+    const role = m?.role;
+    if (!role) return true;
+    return (Array.isArray(role) ? role : [role]).includes("approver");
+};
 const steps: StepState[] = ["source", "recipient", "review"];
 
 function CopyQrButton({ wallet }: { wallet: WalletSummary | Wallet }) {
@@ -133,6 +144,8 @@ const DEFAULT_MEMBERS: Member[] = [
 
 export default function SendTokens({ wallet: propWallet, selectedWallet: propSelectedWallet, wallets = [], members = [], onClose }: SendTokensProps) {
     const [currentStep, setCurrentStep] = useState<StepState>("source");
+    const router = useRouter();
+    const { userName } = useOnboarding();
     const [recipientType, setRecipientType] = useState<"few" | "mass" | null>(null);
 
     const initialWallet = propWallet || propSelectedWallet || wallets[0] || {
@@ -641,7 +654,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
         }
         const threshold = item.threshold ?? 1;
         let totalSigners = 0;
-        if (Array.isArray(item.members)) totalSigners = item.members.length;
+        if (Array.isArray(item.members)) totalSigners = item.members.filter(canSign).length;
         else if (Array.isArray(item.owners)) totalSigners = item.owners.length;
         else if (typeof item.memberCount === "number") totalSigners = item.memberCount;
 
@@ -746,7 +759,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
         let list: { id: number | string; name: string; email?: string }[] = [];
 
         if (Array.isArray(w.members) && w.members.length > 0) {
-            list = w.members.map((m: any, idx: number) => {
+            list = w.members.filter(canSign).map((m: any, idx: number) => {
                 const targetId = typeof m === "number" ? m : (m?.memberId ?? m?.id);
                 const found = memberPool.find(mem => mem.id === targetId || Number(mem.id) === Number(targetId));
                 if (found) return { id: found.id, name: found.name, email: found.email };
@@ -859,6 +872,43 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
         return "upcoming";
     };
 
+    // The transfer becomes a proposal: proposing is your signature, so it waits
+    // in Needs approval for the rest of the wallet's signers.
+    const submitProposal = () => {
+        const rows = recipientType === "few" ? recipients.filter((r) => r.address.trim()) : [];
+        const toRecipient = (address: string) => {
+            const saved = (apiAddresses || []).find((a: any) => a.walletHash && a.walletHash.toLowerCase() === address.trim().toLowerCase());
+            return saved ? { addressId: saved.id } : { toAddress: address.trim() };
+        };
+        const tokens = rows.reduce((sum, r) => sum + (parseFloat(r.tokenAmount) || 0), 0);
+        const usd = rows.reduce((sum, r) => sum + (parseFloat(r.usdAmount) || 0), 0);
+        const hex = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+        addProposed({
+            id: `0x${hex}`,
+            timestamp: Date.now(),
+            initiator: userName || "Delanoy Kunil",
+            category: ProposalCategory.NEEDS_APPROVAL,
+            status: ProposalStatus.ACTIONED,
+            outTokenSymbol: selectedAsset?.symbol || "",
+            outAssetId: selectedAsset?.assetId ?? null,
+            outTokens: tokens,
+            outUSDPrice: assetPrice,
+            multiRecipient: rows.length > 1,
+            recipients: rows.length > 1 ? rows.map((r) => toRecipient(r.address)) : toRecipient(rows[0]?.address ?? ""),
+            outgoingUSD: usd || tokens * assetPrice,
+            wallet: selectedWallet.name,
+            blockchain: selectedNetwork || "Ethereum",
+            walletType: selectedWallet.type,
+            classification: selectedClassification || "",
+            comment: comment.trim() || undefined,
+        });
+    };
+
+    const viewProposals = () => {
+        onClose?.();
+        router.push("/transactions/proposals");
+    };
+
     return (
         <motion.div
             ref={modalRef as React.RefObject<HTMLDivElement>}
@@ -873,6 +923,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
             )}
             aria-live="polite"
             role="status"
+            data-capture={isSubmitted ? "send-done" : "send-modal"}
         >
             {isSubmitted ? (
                 <motion.div
@@ -934,15 +985,27 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                 </Button>
                             </div>
                         ) : (
-                            <Button
-                                size="md"
-                                variant="neutral"
-                                appearance="filled"
-                                flat
-                                onClick={onClose}
-                            >
-                                Close
-                            </Button>
+                            <div className="flex items-center gap-3">
+                                <Button
+                                    size="md"
+                                    variant="neutral"
+                                    appearance="tonal"
+                                    flat
+                                    onClick={onClose}
+                                >
+                                    Close
+                                </Button>
+                                <Button
+                                    size="md"
+                                    variant="brand"
+                                    appearance="filled"
+                                    flat
+                                    onClick={viewProposals}
+                                    data-capture="send-view"
+                                >
+                                    View in Proposals
+                                </Button>
+                            </div>
                         )}
                     </div>
                 </motion.div>
@@ -1083,7 +1146,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
 
                                     {/* Row 2 */}
                                     <div className="flex w-full">
-                                        <div className="w-1/2 pr-3 flex flex-col gap-2">
+                                        <div className="w-1/2 pr-3 flex flex-col gap-2" data-capture="send-network">
                                             <Dropdown disabled={currentStep !== "source"} open={networkOpen} onOpenChange={setNetworkOpen} label="Network">
                                                 <DropdownTrigger
                                                     placeholder="Select network to use"
@@ -1106,7 +1169,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                                 </DropdownMenu>
                                             </Dropdown>
                                         </div>
-                                        <div className="w-1/2 pl-3 flex flex-col gap-2">
+                                        <div className="w-1/2 pl-3 flex flex-col gap-2" data-capture="send-asset">
                                             <Dropdown disabled={currentStep !== "source"} open={assetOpen} onOpenChange={setAssetOpen} label="Asset to send">
                                                 <DropdownTrigger
                                                     placeholder="Assets"
@@ -1146,6 +1209,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                             appearance="filled"
                                             disabled={!selectedNetwork || !selectedAsset}
                                             onClick={() => setCurrentStep("recipient")}
+                                            data-capture="send-continue"
                                             flat
                                         >
                                             Continue
@@ -1171,6 +1235,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                                         onClick={() => {
                                                             if (currentStep !== "review") setRecipientType("few");
                                                         }}
+                                                        data-capture="send-few"
                                                     >
                                                         <div className="flex justify-between items-center w-full min-h-[16px]">
                                                             <span className="text-white font-medium text-base">Pay to few</span>
@@ -1234,6 +1299,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                                                 disabled={currentStep === "review"}
                                                                 label={recipients.length > 1 ? `Recipient ${idx + 1} Address` : "Address"}
                                                                 placeholder="Search or paste address"
+                                                                data-capture={idx === 0 ? "send-address" : undefined}
                                                                 value={row.address}
                                                                 onChange={(e) => handleAddressChange(row.id, e.target.value)}
                                                             />
@@ -1288,6 +1354,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                                                             if (row.activeAmountMode === "usd") setRowActiveMode(row.id, "tokens");
                                                                         }}
                                                                         onChange={(e) => handleRowTokenChange(row.id, e.target.value)}
+                                                                        data-capture={idx === 0 ? "send-amount" : undefined}
                                                                         placeholder="Tokens"
                                                                         className={`w-full bg-transparent text-sm outline-none px-1.5 ${row.activeAmountMode === "usd"
                                                                             ? "text-[var(--color-text-muted)] cursor-pointer"
@@ -1882,6 +1949,7 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                                         setTableValidationAttempted(false);
                                                         setCurrentStep("review");
                                                     }}
+                                                    data-capture="send-review"
                                                     flat
                                                 >
                                                     Review
@@ -1916,13 +1984,14 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                             <TextInput
                                                 label="Comment"
                                                 placeholder="Add a note (optional)"
+                                                data-capture="send-comment"
                                                 value={comment}
                                                 onChange={(e) => setComment(e.target.value)}
                                             />
                                         </div>
 
                                         {/* Input 2: Classification (Columns 9 to 12) */}
-                                        <div className="col-span-4 flex flex-col">
+                                        <div className="col-span-4 flex flex-col" data-capture="send-classification">
                                             <Dropdown
                                                 open={classificationOpen}
                                                 onOpenChange={(v) => {
@@ -2026,7 +2095,9 @@ export default function SendTokens({ wallet: propWallet, selectedWallet: propSel
                                             variant="brand"
                                             appearance="filled"
                                             disabled={!selectedClassification}
+                                            data-capture="send-submit"
                                             onClick={() => {
+                                                submitProposal();
                                                 setIsSubmitted(true);
                                             }}
                                             flat

@@ -371,6 +371,7 @@ export function MeshGradientCard({
             disableAdd ? "cursor-default" : "cursor-crosshair"
           )}
           onClick={handleOverlayClick}
+          data-capture="forge-canvas"
         >
           {pins.map((pin) => (
             <PinHandle
@@ -420,6 +421,7 @@ function PinHandle({ pin, canDelete, onPointerDown, onColorChange, onDelete }: P
     <div
       className="absolute -translate-x-1/2 -translate-y-1/2 group"
       style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+      data-capture="forge-pin"
       onPointerDown={(e) => onPointerDown(e, pin.id)}
       onContextMenu={(e) => onDelete(e, pin.id)}
       onClick={(e) => { e.stopPropagation(); inputRef.current?.click(); }}

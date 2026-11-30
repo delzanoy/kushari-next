@@ -227,6 +227,7 @@ const WalletHeader = memo(({
                                 flat
                                 size="md"
                                 leadingIcon={<RiSendPlaneFill size={18} />}
+                                data-capture="send-tokens"
                                 onClick={(e) => {
                                     const rect = e.currentTarget.getBoundingClientRect();
                                     open(
