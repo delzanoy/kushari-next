@@ -8,6 +8,7 @@ import { Aborted, Pilot, type AppHandle, type CursorHandle, type Script } from "
 import { onboarding } from "@/lib/autopilot/scripts/onboarding";
 import { proposals } from "@/lib/autopilot/scripts/proposals";
 import { transactions } from "@/lib/autopilot/scripts/transactions";
+import { wallets } from "@/lib/autopilot/scripts/wallets";
 
 // ─── Autopilot ────────────────────────────────────────────────────────────────
 // Off unless the URL asks for it:
@@ -19,7 +20,7 @@ import { transactions } from "@/lib/autopilot/scripts/transactions";
 //   ← parent  { target: "kushari-autopilot", cmd: "play" | "stop" }
 // Any real click or key press inside the app hands control to the visitor.
 
-const SCRIPTS: Record<string, Script> = { onboarding, proposals, transactions };
+const SCRIPTS: Record<string, Script> = { onboarding, proposals, transactions, wallets };
 
 declare global {
   interface Window {

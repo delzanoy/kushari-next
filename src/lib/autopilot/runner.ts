@@ -301,6 +301,20 @@ export class Pilot {
   }
 
   /** Types into an input as keystrokes, at a steady but human cadence. */
+  /** Select a field's text and delete it, as Cmd+A then Backspace would. */
+  async clear(target: Target) {
+    const input = (await this.find(target)) as HTMLInputElement | HTMLTextAreaElement;
+    this.focus(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", metaKey: true, bubbles: true }));
+    input.setSelectionRange(0, input.value.length);
+    await this.wait(260);
+    const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(input, "");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await this.wait(160);
+  }
+
   async type(target: Target, text: string, perChar = 85) {
     const input = (await this.find(target)) as HTMLInputElement | HTMLTextAreaElement;
     this.focus(input);

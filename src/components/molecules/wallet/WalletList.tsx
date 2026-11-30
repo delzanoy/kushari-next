@@ -122,7 +122,7 @@ export function WalletList({
     <div className="flex flex-col gap-10">
 
       {/* ── Vaults ─────────────────────────────────────────────────────────── */}
-      <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4" data-capture="wallets-vaults">
         <SectionHeader
           label="Vaults"
           action="Create Vault"
@@ -137,7 +137,7 @@ export function WalletList({
             animate="show"
           >
             {vaults.map((wallet) => (
-              <motion.div key={wallet.id} variants={ITEM_VARIANTS}>
+              <motion.div key={wallet.id} variants={ITEM_VARIANTS} data-capture="wallet-card" data-wallet-id={wallet.id}>
                 <MPCVaultCard
                   wallet={wallet}
                   onClick={() => onWalletClick?.(wallet.id)}
@@ -153,7 +153,7 @@ export function WalletList({
       </section>
 
       {/* ── Gnosis Safe ────────────────────────────────────────────────────── */}
-      <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4" data-capture="wallets-safes">
         <SectionHeader
           label="Gnosis Safe"
           action="Connect Safe"
@@ -167,7 +167,7 @@ export function WalletList({
             animate="show"
           >
             {safes.map((wallet) => (
-              <motion.div key={wallet.id} variants={ITEM_VARIANTS}>
+              <motion.div key={wallet.id} variants={ITEM_VARIANTS} data-capture="wallet-card" data-wallet-id={wallet.id}>
                 <GnosisSafeCard
                   wallet={wallet}
                   onClick={() => onWalletClick?.(wallet.id)}
@@ -183,7 +183,7 @@ export function WalletList({
       </section>
 
       {/* ── Tracked wallets ─────────────────────────────────────────────────── */}
-      <section className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4" data-capture="wallets-tracked">
         <SectionHeader
           label="Tracked Wallets"
           action="Track Wallet"
@@ -197,7 +197,7 @@ export function WalletList({
             animate="show"
           >
             {tracked.map((wallet) => (
-              <motion.div key={wallet.id} variants={ITEM_VARIANTS}>
+              <motion.div key={wallet.id} variants={ITEM_VARIANTS} data-capture="wallet-card" data-wallet-id={wallet.id}>
                 <TrackedWalletCard
                   wallet={wallet}
                   onClick={() => onWalletClick?.(wallet.id)}

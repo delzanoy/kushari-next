@@ -1,6 +1,6 @@
 import type { Script } from "../runner";
 
-// Chapter 04 — Transactions. Starts on View all.
+// Chapter 03 — Transactions. Starts on View all.
 // Read the ledger's columns, open a sent payment to see who initiated, approved
 // and executed it, reclassify it in finance's words, find it again by those
 // words, and export what you found.
